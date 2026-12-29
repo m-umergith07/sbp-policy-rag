@@ -6,9 +6,10 @@ import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from google import genai
+from google.genai import errors, types
 from pydantic import BaseModel, Field
 
-CHAT_MODEL = "gemini-3.8-flash"
+CHAT_MODEL = "gemini-3.5-flash-lite"  # small, fast model
 EMBED_MODEL = "gemini-embedding-001"
 
 app = FastAPI(title="Monetary Policy Q&A (RAG)")
@@ -16,7 +17,9 @@ app = FastAPI(title="Monetary Policy Q&A (RAG)")
 
 @lru_cache
 def client():
-    return genai.Client()  # reads the GEMINI_API_KEY environment variable
+    # reads GEMINI_API_KEY; give up after 20 seconds instead of hanging
+    options = types.HttpOptions(timeout=20_000, retry_options=types.HttpRetryOptions(attempts=2))
+    return genai.Client(http_options=options)
 
 
 def embed(texts):
@@ -65,8 +68,8 @@ f.onsubmit = async (event) => {
   b.disabled = true; answer.textContent = "Thinking..."; sources.textContent = "";
   try {
     const r = await fetch("/ask", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q.value})});
-    if (!r.ok) throw new Error();
-    const data = await r.json();
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || "HTTP " + r.status);
     answer.textContent = data.answer;
     data.sources.forEach((s, i) => {
       const d = document.createElement("details"), t = document.createElement("summary"), p = document.createElement("p");
@@ -74,7 +77,7 @@ f.onsubmit = async (event) => {
       d.append(t, p); sources.append(d);
     });
   } catch (e) {
-    answer.textContent = "Something went wrong. Please try again in a minute.";
+    answer.textContent = "Error: " + e.message;
   }
   b.disabled = false;
 };
@@ -86,8 +89,7 @@ def home():
     return PAGE
 
 
-@app.post("/ask")
-def ask(q: Question):
+def answer_question(q):
     chunks, vectors = index()
     scores = vectors @ embed([q.question])[0]  # cosine similarity
     top = [chunks[i] for i in scores.argsort()[::-1][:4]]
@@ -98,3 +100,17 @@ def ask(q: Question):
     )
     reply = client().models.generate_content(model=CHAT_MODEL, contents=prompt)
     return {"answer": reply.text, "sources": top}
+
+
+@app.post("/ask")
+def ask(q: Question):
+    try:
+        return answer_question(q)
+    except errors.APIError as e:
+        print(e)  # full details appear in the Vercel logs
+        raise HTTPException(502, f"Gemini error {e.code}: {e.message}")
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(repr(e))
+        raise HTTPException(502, f"Server error: {type(e).__name__}")
