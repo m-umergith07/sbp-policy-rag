@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse
 from google import genai
 from pydantic import BaseModel, Field
 
@@ -45,9 +45,45 @@ class Question(BaseModel):
     question: str = Field(min_length=3, max_length=500)
 
 
-@app.get("/", include_in_schema=False)
+PAGE = """<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SBP Monetary Policy Q&amp;A</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;line-height:1.5}
+input,button{font:inherit;padding:10px;box-sizing:border-box}input{width:100%;margin-bottom:8px}
+#answer{white-space:pre-wrap;margin-top:20px}details{margin-top:8px}
+</style>
+<h1>SBP Monetary Policy Q&amp;A</h1>
+<p>Ask about the Monetary Policy Statement. Answers come from the document. This is a student project, not an official SBP service.</p>
+<form id="f"><input id="q" required minlength="3" maxlength="500" placeholder="What is the policy rate and why?"><button id="b">Ask</button></form>
+<div id="answer"></div><div id="sources"></div>
+<p><a href="/docs">API documentation</a></p>
+<script>
+f.onsubmit = async (event) => {
+  event.preventDefault();
+  b.disabled = true; answer.textContent = "Thinking..."; sources.textContent = "";
+  try {
+    const r = await fetch("/ask", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q.value})});
+    if (!r.ok) throw new Error();
+    const data = await r.json();
+    answer.textContent = data.answer;
+    data.sources.forEach((s, i) => {
+      const d = document.createElement("details"), t = document.createElement("summary"), p = document.createElement("p");
+      t.textContent = "Source passage " + (i + 1); p.textContent = s.text;
+      d.append(t, p); sources.append(d);
+    });
+  } catch (e) {
+    answer.textContent = "Something went wrong. Please try again in a minute.";
+  }
+  b.disabled = false;
+};
+</script>"""
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home():
-    return RedirectResponse("/docs")
+    return PAGE
 
 
 @app.post("/ask")
