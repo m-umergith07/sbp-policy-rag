@@ -11,4 +11,4 @@ and the model answers from those chunks only. The response includes the sources.
     export GEMINI_API_KEY=your_key
     uvicorn app:app --reload
 
-Open http://127.0.0.1:8000/docs
+Open https://sbp-policy-rag.vercel.app/
