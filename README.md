@@ -1,4 +1,5 @@
 # Monetary Policy Q&A (RAG API)
+**Live demo:** https://sbp-policy-rag.vercel.app/
 
 A small retrieval-augmented generation API built with FastAPI and Gemini.
 
@@ -11,4 +12,4 @@ and the model answers from those chunks only. The response includes the sources.
     export GEMINI_API_KEY=your_key
     uvicorn app:app --reload
 
-Open https://sbp-policy-rag.vercel.app/
+Open http://127.0.0.1:8000/docs
